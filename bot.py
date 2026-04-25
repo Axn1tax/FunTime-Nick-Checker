@@ -388,8 +388,7 @@ def build_display(state: State, cfg_info: dict) -> Layout:
     if cfg_info.get("phrase"):
         s.append("Фраза:     ", style="dim")
         s.append(f"{cfg_info['phrase']}\n", style="white")
-    s.append("Потоков:   ", style="dim")
-    s.append(f"{cfg_info.get('threads', 2)}\n", style="white")
+
     s.append("\n")
     s.append(f"  {bar(pct, 16)}\n", style="white")
     s.append("  ")
@@ -477,8 +476,7 @@ def _cfg_panel(cfg: Cfg) -> Text:
     if cfg.phrase:
         t.append("Фраза:     ", style="dim")
         t.append(f"{cfg.phrase}\n", style="white")
-    t.append("Потоков:   ", style="dim")
-    t.append(f"{cfg.threads}\n", style="white")
+
     est = cfg.est()
     if est:
         t.append("\n")
@@ -850,8 +848,7 @@ def show_post_run(state: State, cfg: dict, elapsed: float) -> str:
     if cfg.get("phrase"):
         mid.append("Фраза:     ", style="dim")
         mid.append(f"{cfg['phrase']}\n", style="white")
-    mid.append("Потоков:   ", style="dim")
-    mid.append(f"{cfg['num_threads']}\n", style="white")
+
 
     right = Text()
     if state.free:
