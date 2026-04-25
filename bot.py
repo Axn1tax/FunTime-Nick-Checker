@@ -351,7 +351,6 @@ def worker(tid: int, nick_queue: queue.Queue, state: State) -> None:
 def _header_panel() -> Panel:
     t = Text(justify="center")
     t.append("FunTime Nick Checker", style="bold white")
-    t.append(" by github.com/Mutsukoo", style="dim white")
     return Panel(Align.center(t, vertical="middle"), border_style="white")
 
 
