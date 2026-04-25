@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+*.pyc
+
+free_nicks.txt
+progress.txt
+errors.log
