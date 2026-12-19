@@ -30,26 +30,28 @@ THREAD_START_DELAY = 5
 
 console = Console(highlight=False, markup=True)
 
-RESULT_JS = """
-() => {
-    if (!document.querySelector('input[name="nick"]')) return 'redirected';
-    const swal = document.querySelector('.swal2-popup');
-    if (swal) {
-        const s = window.getComputedStyle(swal);
-        if (s.display !== 'none' && s.visibility !== 'hidden' && s.opacity !== '0')
-            return 'swal2';
+# Inspect the visible nickname field and its surrounding validation message.
+# Green/red borders are a fallback for the store's inline validation UI.
+RESULT_JS = r"""
+(input) => {
+    if (!input.value.trim()) return null;
+    const visible = el => !!el && el.getClientRects().length > 0 &&
+        getComputedStyle(el).visibility !== 'hidden';
+    let el = input;
+    for (let i = 0; el && i < 4; i++, el = el.parentElement) {
+        const text = el.innerText || '';
+        if (/игрок не найден на funtime/i.test(text)) return 'free';
+        if (el.querySelectorAll('input').length > 1) break;
     }
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walker.nextNode())) {
-        if (node.textContent.includes('\u0412\u044b \u043f\u043e\u043b\u0443\u0447\u0438\u0442\u0435')) {
-            let el = node.parentElement;
-            while (el) {
-                const s = window.getComputedStyle(el);
-                if (s.display === 'none' || s.visibility === 'hidden') break;
-                el = el.parentElement;
-            }
-            if (!el) return 'taken';
+    el = input;
+    for (let i = 0; el && i < 3; i++, el = el.parentElement) {
+        if (!visible(el)) continue;
+        const style = getComputedStyle(el);
+        for (const color of [style.borderTopColor, style.borderBottomColor]) {
+            const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+            if (!m || (m[4] !== undefined && Number(m[4]) < 0.1)) continue;
+            const [r, g, b] = m.slice(1, 4).map(Number);
+            if (g > r * 1.35 && g > b * 1.2 && g > 65) return 'taken';
         }
     }
     return null;
@@ -165,6 +167,8 @@ class State:
         self.done = False
         self.stopped = False
         self.progress_index = 0
+        self.status = "Запуск браузера"
+        self.failure = ""
 
     def add_result(self, nick: str, result: str) -> None:
         with self._lock:
@@ -198,154 +202,104 @@ class State:
 
 
 def worker(tid: int, nick_queue: queue.Queue, state: State) -> None:
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
-        console.print("[bold white]Ошибка: playwright не установлен.[/bold white]")
-        return
+    from playwright.sync_api import sync_playwright
 
     if tid > 0:
         time.sleep(tid * THREAD_START_DELAY)
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
-        context = browser.new_context(
-            user_agent=(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/122.0.0.0 Safari/537.36"
-            ),
-            locale="ru-RU",
-        )
-        page = context.new_page()
-        page.add_init_script(
-            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
-        )
-
-        def _wait_ddos_guard() -> float:
-            t0 = time.time()
-            deadline = t0 + DDOS_GUARD_TIMEOUT
-            while time.time() < deadline:
-                try:
-                    if page.get_by_text("Токены", exact=True).first.is_visible():
-                        return time.time() - t0
-                except Exception:
-                    pass
-                time.sleep(0.3)
-            raise TimeoutError(f"DDoS Guard не пройден за {DDOS_GUARD_TIMEOUT}с")
-
-        def open_form() -> None:
-            page.goto(SITE_URL, wait_until="domcontentloaded", timeout=30000)
-            _wait_ddos_guard()
-            page.get_by_text("Токены", exact=True).first.click()
-            time.sleep(0.5)
-            page.locator("button, a").filter(has_text="ПРИОБРЕСТИ").first.click()
-            page.locator("input[name='nick']").wait_for(state="visible", timeout=10000)
-
+        browser = pw.chromium.launch(headless=False)
         try:
-            open_form()
-        except Exception as e:
-            state.log_error("open_form", str(e))
-            browser.close()
-            return
+            page = browser.new_page(locale="ru-RU")
 
-        nick_input = page.locator("input[name='nick']")
-        amount_input = page.locator("input[name='amount']")
-        check_btn = page.locator("button").filter(has_text="Проверить").first
-        swal_popup = page.locator(".swal2-popup")
-        swal_confirm = page.locator(".swal2-confirm")
-        swal_content = page.locator("#swal2-html-container")
+            def find_nick():
+                # Prefer the visible field in the open store dialog.
+                import re
+                candidates = page.locator(
+                    "input[name='nick']:visible, input[name='nickname']:visible, "
+                    "input[placeholder*='ник' i]:visible, input[placeholder*='nick' i]:visible"
+                )
+                if candidates.count() == 1:
+                    return candidates.first
+                raise RuntimeError("Не удалось однозначно определить поле ника")
 
-        def wait_result(timeout_ms: int = 12000) -> str:
-            deadline = time.time() + timeout_ms / 1000
-            while time.time() < deadline:
-                val = page.evaluate(RESULT_JS)
-                if val:
-                    return val
-                time.sleep(0.05)
-            raise TimeoutError(f"result not detected within {timeout_ms}ms")
+            def open_form():
+                state.status = "Открытие FunTime"
+                page.goto(SITE_URL, wait_until="domcontentloaded", timeout=30000)
+                state.status = "Поиск карточки Титан"
+                import re
+                # Open a store product. The dialog is shared with the nickname field.
+                titan = page.get_by_text("Титан", exact=True).first
+                titan.wait_for(state="visible", timeout=30000)
+                titan.click(timeout=10000)
+                page.locator(
+                    "input[name='nick']:visible, input[name='nickname']:visible, "
+                    "input[placeholder*='ник' i]:visible, input[placeholder*='nick' i]:visible"
+                ).first.wait_for(state="visible", timeout=15000)
+                return find_nick()
 
-        def reload_locators() -> None:
-            nonlocal nick_input, amount_input, check_btn
-            nick_input = page.locator("input[name='nick']")
-            amount_input = page.locator("input[name='amount']")
-            check_btn = page.locator("button").filter(has_text="Проверить").first
-
-        while not state.stopped:
             try:
-                nick = nick_queue.get(timeout=2)
-            except queue.Empty:
-                if state.done:
-                    break
-                continue
+                nick_input = open_form()
+            except Exception as e:
+                state.log_error("open_form", str(e))
+                state.failure = str(e)
+                state.status = "Не удалось открыть форму"
+                state.stopped = True
+                return
 
-            success = False
-
-            for attempt in range(NICK_MAX_RETRY + 1):
-                if state.stopped:
-                    break
+            state.status = "Проверка ников"
+            while not state.stopped:
                 try:
-                    if not nick_input.is_visible():
-                        with state._open_form_lock:
-                            open_form()
-                            reload_locators()
-
-                    nick_input.click(click_count=3)
+                    nick = nick_queue.get(timeout=2)
+                except queue.Empty:
+                    if state.done:
+                        break
+                    continue
+                try:
+                    nick_input.fill("")
+                    page.wait_for_timeout(500)
+                    # Clear any previous validation before submitting the next value.
+                    reset_deadline = time.monotonic() + 2
+                    while nick_input.evaluate(RESULT_JS) is not None:
+                        if time.monotonic() >= reset_deadline:
+                            raise TimeoutError("Предыдущий результат не сброшен")
+                        page.wait_for_timeout(100)
                     nick_input.fill(nick)
-                    amount_input.click(click_count=3)
-                    amount_input.fill("1000")
-                    time.sleep(0.3)
-                    check_btn.click()
-
-                    kind = wait_result(12000)
-
-                    if kind == "redirected":
-                        with state._open_form_lock:
-                            open_form()
-                            reload_locators()
-                        continue
-
-                    if kind == "swal2":
-                        content = swal_content.inner_text().lower()
-                        if "не найден" in content:
-                            state.add_free(nick)
-                            state.save_free(nick)
-                            state.add_result(nick, "свободно")
-                        else:
-                            state.add_result(nick, "занято")
-                        swal_confirm.click()
-                        swal_popup.wait_for(state="hidden", timeout=5000)
+                    deadline = time.monotonic() + 12
+                    last = None
+                    stable_since = 0.0
+                    result = None
+                    # Allow the site's debounced validation to finish.
+                    while time.monotonic() < deadline:
+                        value = nick_input.input_value()
+                        current = nick_input.evaluate(RESULT_JS) if value == nick else None
+                        if current != last:
+                            last, stable_since = current, time.monotonic()
+                        if current and time.monotonic() - stable_since >= 0.5:
+                            result = current
+                            break
+                        page.wait_for_timeout(150)
+                    if result == "free":
+                        state.add_free(nick)
+                        state.save_free(nick)
+                        state.add_result(nick, "не найден")
+                    elif result == "taken":
+                        state.add_result(nick, "найден")
                     else:
-                        state.add_result(nick, "занято")
-                        nick_input.click(click_count=3)
-                        nick_input.fill("")
-
-                    success = True
-                    break
-
+                        raise TimeoutError("Не удалось распознать ответ сайта")
                 except Exception as e:
-                    state.log_error(nick, f"attempt={attempt + 1} {e}")
-                    if attempt < NICK_MAX_RETRY:
-                        try:
-                            if swal_popup.is_visible():
-                                swal_confirm.click(timeout=2000)
-                        except Exception:
-                            pass
-                        try:
-                            with state._open_form_lock:
-                                open_form()
-                                reload_locators()
-                        except Exception:
-                            pass
-
-            if not success:
-                state.log_error(nick, "skipped after max retries")
-
-            state.inc_checked()
-            state.save_progress()
-            nick_queue.task_done()
-
-        browser.close()
+                    state.log_error(nick, str(e))
+                    state.failure = str(e)
+                    state.status = "Ошибка проверки"
+                    state.add_result(nick, "ошибка")
+                    state.stopped = True
+                else:
+                    state.inc_checked()
+                    state.save_progress()
+                finally:
+                    nick_queue.task_done()
+        finally:
+            browser.close()
 
 
 def _header_panel() -> Panel:
@@ -380,6 +334,7 @@ def build_display(state: State, cfg_info: dict) -> Layout:
     remaining = (total - checked) / speed if speed > 0 else 0
 
     s = Text()
+    s.append(f"{state.status}\n", style="bold yellow")
     s.append("Длина:     ", style="dim")
     s.append(f"{cfg_info['length']}\n", style="white")
     s.append("Режим:     ", style="dim")
@@ -415,7 +370,7 @@ def build_display(state: State, cfg_info: dict) -> Layout:
             checking_t.append("  —  свободно\n", style="bold green")
         else:
             checking_t.append(f"  {nick}", style="white")
-            checking_t.append("  —  занято\n", style="dim")
+            checking_t.append(f"  —  {result}\n", style="dim")
     if not recent:
         checking_t.append("  ожидание...", style="dim")
 
@@ -446,7 +401,7 @@ class Cfg:
         self.length: int | None = None
         self.mode: int | None = None
         self.phrase: str | None = None
-        self.threads: int = 2
+        self.threads: int = 1
         self.resume: bool = False
 
     def mode_label(self) -> str:
@@ -803,16 +758,18 @@ def run_checker(cfg: dict) -> tuple[State, float]:
         "threads": cfg["num_threads"],
     }
 
-    clr()
-    with Live(
-        build_display(state, cfg_info),
-        refresh_per_second=int(1 / LIVE_REFRESH),
-        console=console,
-        screen=True,
-    ) as live:
-        while not state.stopped and any(t.is_alive() for t in threads):
-            live.update(build_display(state, cfg_info))
-            time.sleep(LIVE_REFRESH)
+    print("Запуск проверки. Для остановки нажмите Ctrl+C.", flush=True)
+    previous = None
+    while not state.stopped and any(t.is_alive() for t in threads):
+        with state._lock:
+            snapshot = (state.status, state.checked, len(state.free))
+        if snapshot != previous:
+            status, checked, found = snapshot
+            print(f"{status} | Проверено: {checked}/{state.total} | Найдено: {found}", flush=True)
+            previous = snapshot
+        time.sleep(0.5)
+    if state.failure:
+        print("Ошибка:", state.failure, flush=True)
 
     state.stopped = True
     for t in threads:
@@ -827,6 +784,9 @@ def show_post_run(state: State, cfg: dict, elapsed: float) -> str:
 
     left = Text()
     left.append("\n")
+    if state.failure:
+        left.append("Ошибка: " + state.failure[:180] + "\n", style="bold red")
+        left.append("Подробности: errors.log\n", style="dim")
     left.append("Проверено:  ", style="dim")
     left.append(f"{state.checked} ников\n", style="white")
     left.append("Время:      ", style="dim")
