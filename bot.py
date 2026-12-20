@@ -225,7 +225,17 @@ def worker(tid: int, nick_queue: queue.Queue, state: State) -> None:
 
             def open_form():
                 state.status = "Открытие FunTime"
-                page.goto(SITE_URL, wait_until="domcontentloaded", timeout=30000)
+                response = page.goto(SITE_URL, wait_until="domcontentloaded", timeout=30000)
+                # The site may present its normal browser verification page.
+                if (response and response.status == 403) or "ddos-guard" in page.title().lower():
+                    state.status = "Пройдите проверку FunTime в окне Chromium"
+                    deadline = time.monotonic() + 120
+                    while time.monotonic() < deadline and not state.stopped:
+                        if "ddos-guard" not in page.title().lower() and page.get_by_text("Титан", exact=True).first.is_visible():
+                            break
+                        page.wait_for_timeout(500)
+                    else:
+                        raise TimeoutError("Проверка FunTime не завершена. Повторите запуск и пройдите проверку в Chromium.")
                 state.status = "Поиск карточки Титан"
                 import re
                 # Open a store product. The dialog is shared with the nickname field.

@@ -62,7 +62,7 @@ async function poll() {
     $("checked").textContent = s.checked;
     $("found").textContent = s.found;
     $("bar").style.width = (s.total ? Math.min(100, 100*s.checked/s.total) : 0) + "%";
-    $("status").textContent = s.status;
+    $("status").textContent = s.failure ? s.status + " · " + s.failure.slice(0, 250) : s.status;
   } catch (e) { console.error(e); }
   finally { polling = false; }
 }

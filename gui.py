@@ -110,6 +110,8 @@ class Api:
             bot.worker(0, q, state)
         except Exception as e:
             state.failure = str(e)
+            state.status = "Ошибка запуска браузера"
+            state.log_error("browser", str(e))
         finally:
             state.stopped = True
             self.running = False
@@ -125,6 +127,7 @@ class Api:
         except queue.Empty: pass
         s = self.state
         return {"events": events, "running": self.running, "status": s.status if s else "Готов к запуску",
+                "failure": s.failure if s else "",
                 "checked": s.checked if s else 0, "total": s.total if s else 0,
                 "found": len(s.free) if s else 0}
 
