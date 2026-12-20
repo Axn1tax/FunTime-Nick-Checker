@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<title>FunTime · Nick Studio</title>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><div class="mark"><svg viewBox="0 0 32 32" fill="none"><path d="M8 9h17l-3 5H13v4h8l-3 5H8z" fill="currentColor"/></svg></div>
+  <div><strong>FunTime</strong><span>Nick Studio</span></div></div>
+  <div class="connection"><i></i> Рабочая панель</div>
+</header>
+<main>
+  <section class="intro"><div class="eyebrow">NICK CHECKER</div><h1>Поиск ников</h1><p>Настрой поиск и наблюдай за результатами в реальном времени.</p></section>
+  <div class="workspace">
+    <section class="panel settings">
+      <div class="section-title"><span class="icon">⚙</span><h2>Настройки</h2></div>
+      <label for="mode">Режим поиска</label>
+      <select id="mode"><option>Содержит</option><option>Все буквы в нике</option><option>Шаблон</option></select>
+      <label for="query">Буквы или шаблон</label>
+      <input id="query" placeholder="Например, ab или ??" maxlength="32" autocomplete="off" spellcheck="false">
+      <div id="hint" class="hint">Ник содержит введённую фразу подряд.</div>
+      <div class="fields">
+        <div><label for="length">Длина</label><input id="length" type="number" min="2" max="16" value="2"></div>
+        <div><label for="limit">Лимит</label><input id="limit" type="number" min="1" max="100000" value="100"></div>
+      </div>
+      <button id="start" class="primary"><span>▶</span> Запустить поиск</button>
+      <button id="stop" class="secondary" disabled>Остановить</button>
+    </section>
+    <section class="panel results">
+      <div class="section-title"><span class="icon">▤</span><h2>Результаты</h2><span id="badge" class="badge"><i></i> Ожидание</span></div>
+      <div class="stats">
+        <div class="stat"><span>Проверено</span><strong id="checked">0</strong></div>
+        <div class="stat"><span>Не найдено</span><strong id="found">0</strong></div>
+      </div>
+      <div class="progress"><div id="bar"></div></div>
+      <div id="status" class="status">Готов к запуску</div>
+      <div class="divider"></div>
+      <div class="list-head"><h3>Ники, не найденные на FunTime</h3><div class="actions"><button id="copy">Копировать</button><button id="save">Сохранить</button></div></div>
+      <div id="foundList" class="found-list"><div class="empty">Здесь появятся найденные варианты</div></div>
+    </section>
+  </div>
+  <section class="panel activity">
+    <div class="section-title"><span class="icon">◷</span><h2>Последние проверки</h2></div>
+    <div class="table-wrap"><table><thead><tr><th>Ник</th><th>Результат</th></tr></thead><tbody id="rows"><tr id="emptyRow"><td colspan="2" class="empty">Проверки ещё не начались</td></tr></tbody></table></div>
+  </section>
+  <footer>FunTime Nick Studio <span>Локальное приложение</span></footer>
+</main>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body></html>

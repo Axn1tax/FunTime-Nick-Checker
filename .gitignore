@@ -5,3 +5,4 @@ __pycache__/
 free_nicks.txt
 progress.txt
 errors.log
+gui-error.log

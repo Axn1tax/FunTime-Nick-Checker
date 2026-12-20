@@ -1,10 +1,10 @@
 # FunTime Nick Checker
 
-Графический интерфейс для проверки никнеймов в магазине FunTime через Playwright.
+Графический интерфейс Nick Studio для проверки никнеймов в магазине FunTime через Playwright. Окно построено на pywebview, HTML и CSS.
 
 ## Установка на Windows
 
-1. Установите Python 3.10+ с компонентом Python Launcher.
+1. Установите Python 3.10+ с компонентом Python Launcher. Для окна требуется Microsoft Edge WebView2 Runtime.
 2. Запустите `Setup.cmd` один раз.
 3. Откройте `Open.vbs` для запуска окна без CMD.
 
