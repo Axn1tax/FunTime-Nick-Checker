@@ -23,12 +23,6 @@ def candidates(mode, text, length):
             nick = "".join(parts)
             if bot._valid(nick):
                 yield nick
-    elif mode == "Из набора букв":
-        alphabet = "".join(dict.fromkeys(text))
-        for parts in itertools.product(alphabet, repeat=length):
-            nick = "".join(parts)
-            if bot._valid(nick):
-                yield nick
     elif mode == "Содержит":
         for pos in range(length - len(text) + 1):
             right = length - len(text) - pos
@@ -104,14 +98,14 @@ class App(tk.Tk):
         card = ttk.Frame(outer, style="Card.TFrame", padding=16)
         card.pack(fill="x")
         card.columnconfigure(1, weight=1)
-        self.mode = tk.StringVar(value="Из набора букв")
-        self.text = tk.StringVar(value="CTPAX")
+        self.mode = tk.StringVar(value="Содержит")
+        self.text = tk.StringVar(value="")
         self.length = tk.StringVar(value="6")
         self.limit = tk.StringVar(value="100")
         self.hint = tk.StringVar()
         for row, label in enumerate(["Режим", "Буквы / шаблон", "Длина", "Лимит проверок"]):
             ttk.Label(card, text=label, style="Card.TLabel").grid(row=row, column=0, sticky="w", padx=(0, 20), pady=4)
-        mode = ttk.Combobox(card, textvariable=self.mode, values=["Из набора букв", "Содержит", "Все буквы в нике", "Шаблон"], state="readonly")
+        mode = ttk.Combobox(card, textvariable=self.mode, values=["Содержит", "Все буквы в нике", "Шаблон"], state="readonly")
         mode.grid(row=0, column=1, sticky="ew", pady=4)
         mode.bind("<<ComboboxSelected>>", self.update_hint)
         ttk.Entry(card, textvariable=self.text).grid(row=1, column=1, sticky="ew", pady=4)
@@ -159,7 +153,6 @@ class App(tk.Tk):
 
     def update_hint(self, *_):
         hints = {
-            "Из набора букв": "Длина 2 и CTPAX дадут CC, CT, CP… Повторы разрешены.",
             "Содержит": "Ник содержит введённую фразу подряд.",
             "Все буквы в нике": "Все указанные буквы должны присутствовать. Длина не меньше числа разных букв.",
             "Шаблон": "Знак ? заменяет один символ. Длина берётся из шаблона.",
@@ -178,9 +171,9 @@ class App(tk.Tk):
             if mode == "Шаблон": length = len(text)
             if not 2 <= length <= 16: raise ValueError("Длина ника должна быть от 2 до 16.")
             if mode == "Содержит" and len(text) > length:
-                raise ValueError("Фраза длиннее ника. Выберите «Из набора букв» для коротких ников.")
+                raise ValueError("Фраза длиннее ника. Увеличьте длину или сократите фразу.")
             if mode == "Все буквы в нике" and len(set(text)) > length:
-                raise ValueError("Для всех букв нужна большая длина. Или выберите «Из набора букв».")
+                raise ValueError("Для всех букв нужна большая длина.")
             if mode == "Содержит" and len(text) == length:
                 gen = iter([text] if bot._valid(text) else [])
             else:
